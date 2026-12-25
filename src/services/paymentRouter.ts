@@ -1,28 +1,16 @@
 // src/services/paymentRouter.ts
 import { Capacitor } from '@capacitor/core';
-import { CafebazaarPoolakey } from '@salarizadi/capacitor-cafebazaar-poolakey';
+import { storeBilling } from '@store-billing';
 import { getApiUrl, safeFetchJson } from '../utils/apiHelper';
 import { ensureBillingConnected } from './billing';
 
-export type StoreType = 'bazaar' | 'web';
+export type StoreType = 'bazaar' | 'myket' | 'web';
 
 export const getActiveStore = (): StoreType => {
   if (!Capacitor.isNativePlatform()) {
     return 'web';
   }
-  try {
-    const saved = localStorage.getItem('eblaghyar_active_store');
-    if (saved === 'bazaar') {
-      return 'bazaar';
-    }
-  } catch {}
-  return 'bazaar';
-};
-
-export const setActiveStore = (store: StoreType) => {
-  try {
-    localStorage.setItem('eblaghyar_active_store', store);
-  } catch {}
+  return storeBilling.storeId;
 };
 
 export const initDynamicBilling = async () => {
@@ -32,15 +20,13 @@ export const initDynamicBilling = async () => {
     return;
   }
 
-  if (store === 'bazaar') {
-    await ensureBillingConnected();
-  }
+  await ensureBillingConnected();
 };
 
 export const processDynamicPayment = async (
   productType: 'coins_5' | 'coins_15' | 'premium',
   deviceId: string,
-  fingerprint?: string
+  fingerprint?: string,
 ): Promise<{
   success: boolean;
   message?: string;
@@ -70,107 +56,108 @@ export const processDynamicPayment = async (
     }
   }
 
-  if (store === 'bazaar') {
-    const productIdMap: Record<string, string> = {
-      coins_5: 'coin_5_pack',
-      coins_15: 'coin_15_pack',
-      premium: 'premium_1year',
-    };
-    const coinCountMap: Record<string, number> = {
-      coins_5: 5,
-      coins_15: 15,
-    };
-    const productId = productIdMap[productType];
+  const storeLabel = storeBilling.storeDisplayName;
+  const productIdMap: Record<string, string> = {
+    coins_5: 'coin_5_pack',
+    coins_15: 'coin_15_pack',
+    premium: 'premium_1year',
+  };
+  const coinCountMap: Record<string, number> = {
+    coins_5: 5,
+    coins_15: 15,
+  };
+  const productId = productIdMap[productType];
 
-    try {
-      const connected = await ensureBillingConnected();
-      if (!connected) {
-        throw new Error('اتصال به سرویس پرداخت کافه‌بازار برقرار نشد. لطفاً برنامه کافه‌بازار را بررسی و دوباره تلاش کنید.');
-      }
+  try {
+    const connected = await ensureBillingConnected();
+    if (!connected) {
+      throw new Error(
+        `اتصال به سرویس پرداخت ${storeLabel} برقرار نشد. لطفاً برنامه ${storeLabel} را بررسی و دوباره تلاش کنید.`,
+      );
+    }
 
-      const result = await CafebazaarPoolakey.purchaseProduct({
-        productId,
-        payload: 'user_' + deviceId + '_' + Date.now(),
+    const result = await storeBilling.purchaseProduct({
+      productId,
+      payload: 'user_' + deviceId + '_' + Date.now(),
+    });
+
+    if (result?.state === 'CANCELLED') {
+      throw new Error('CANCELLED');
+    }
+
+    if (!result || result.state !== 'PURCHASED' || !result.purchase?.purchaseToken) {
+      throw new Error(
+        `خرید در ${storeLabel} تکمیل نشد. در صورت کسر وجه، سکه به صورت خودکار بازیابی می‌شود.`,
+      );
+    }
+
+    const purchaseToken = result.purchase.purchaseToken;
+
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (fingerprint) {
+      headers['x-device-fingerprint'] = fingerprint;
+    }
+
+    // 1. Credit the server FIRST so coins/premium are persisted in Supabase & backend
+    if (productType === 'premium') {
+      const serverRes = await safeFetchJson<{
+        success: boolean;
+        free_tokens?: number;
+        is_premium?: boolean;
+        message?: string;
+      }>('/api/activate-premium', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          deviceId,
+          purchaseToken,
+          fingerprint,
+        }),
       });
 
-      if (result?.state === 'CANCELLED') {
-        throw new Error('CANCELLED');
+      return {
+        success: true,
+        free_tokens: serverRes.free_tokens,
+        is_premium: true,
+        message: serverRes.message,
+      };
+    } else {
+      const coinCount = coinCountMap[productType] || 5;
+      const serverRes = await safeFetchJson<{
+        success: boolean;
+        free_tokens?: number;
+        is_premium?: boolean;
+        message?: string;
+      }>('/api/buy-coins', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          deviceId,
+          coinCount,
+          productId,
+          purchaseToken,
+          fingerprint,
+        }),
+      });
+
+      // 2. Only AFTER server credit succeeds, consume the coin pack in the store
+      try {
+        await storeBilling.consumeProduct({ token: purchaseToken });
+      } catch (consumeErr) {
+        console.warn('Consume after server credit failed (will retry on next launch):', consumeErr);
       }
 
-      if (!result || result.state !== 'PURCHASED' || !result.purchase?.purchaseToken) {
-        throw new Error('خرید در کافه‌بازار تکمیل نشد. در صورت کسر وجه، سکه به صورت خودکار بازیابی می‌شود.');
-      }
-
-      const purchaseToken = result.purchase.purchaseToken;
-
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (fingerprint) {
-        headers['x-device-fingerprint'] = fingerprint;
-      }
-
-      // 1. Credit the server FIRST so coins/premium are persisted in Supabase & backend
-      if (productType === 'premium') {
-        const serverRes = await safeFetchJson<{
-          success: boolean;
-          free_tokens?: number;
-          is_premium?: boolean;
-          message?: string;
-        }>('/api/activate-premium', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            deviceId,
-            purchaseToken,
-            fingerprint,
-          }),
-        });
-
-        return {
-          success: true,
-          free_tokens: serverRes.free_tokens,
-          is_premium: true,
-          message: serverRes.message,
-        };
-      } else {
-        const coinCount = coinCountMap[productType] || 5;
-        const serverRes = await safeFetchJson<{
-          success: boolean;
-          free_tokens?: number;
-          is_premium?: boolean;
-          message?: string;
-        }>('/api/buy-coins', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            deviceId,
-            coinCount,
-            productId,
-            purchaseToken,
-            fingerprint,
-          }),
-        });
-
-        // 2. Only AFTER server credit succeeds, consume the coin pack in Cafe Bazaar
-        try {
-          await CafebazaarPoolakey.consumeProduct({ token: purchaseToken });
-        } catch (consumeErr) {
-          console.warn('Consume after server credit failed (will retry on next launch):', consumeErr);
-        }
-
-        return {
-          success: true,
-          free_tokens: serverRes.free_tokens,
-          is_premium: serverRes.is_premium,
-          message: serverRes.message,
-        };
-      }
-    } catch (e: any) {
-      if (e?.message === 'CANCELLED' || e?.code === 'CANCELLED') {
-        throw new Error('CANCELLED');
-      }
-      throw e;
+      return {
+        success: true,
+        free_tokens: serverRes.free_tokens,
+        is_premium: serverRes.is_premium,
+        message: serverRes.message,
+      };
     }
+  } catch (e: any) {
+    if (e?.message === 'CANCELLED' || e?.code === 'CANCELLED') {
+      throw new Error('CANCELLED');
+    }
+    throw e;
   }
-
-  return { success: false, message: 'استور نامشخص است.' };
 };

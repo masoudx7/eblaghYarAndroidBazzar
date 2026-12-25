@@ -18,6 +18,9 @@
     "paths": {
       "@/*": [
         "./*"
+      ],
+      "@store-billing": [
+        "./src/services/storePlugin.bazaar.ts"
       ]
     },
     "allowImportingTsExtensions": true,

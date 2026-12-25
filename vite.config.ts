@@ -9,6 +9,12 @@ export default defineConfig(() => {
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
+        '@store-billing': path.resolve(
+          __dirname,
+          process.env.VITE_STORE === 'myket'
+            ? 'src/services/storePlugin.myket.ts'
+            : 'src/services/storePlugin.bazaar.ts',
+        ),
       },
     },
     server: {

@@ -49,11 +49,9 @@ jobs:
           if b64:
               try:
                   data = base64.b64decode(b64)
-                  # A valid JKS or PKCS12 file is typically larger and starts with valid headers or can be opened by keytool
                   if len(data) > 200:
                       with open(path, 'wb') as f:
                           f.write(data)
-                      # Test if keytool can read it
                       store_pass = os.environ.get('KEYSTORE_PASSWORD') or 'eblaghyar123'
                       res = subprocess.run(['keytool', '-list', '-keystore', path, '-storepass', store_pass], capture_output=True)
                       if res.returncode == 0:
@@ -85,28 +83,54 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
 
+      - name: Build Web Assets (Cafe Bazaar)
+        run: VITE_STORE=bazaar npm run build
 
-
-      - name: Build Web Assets
-        run: npm run build
-
-      - name: Sync Capacitor
+      - name: Sync Capacitor (Cafe Bazaar)
         run: npx cap sync android
 
-      - name: Build Release APK
+      - name: Build Cafe Bazaar Release APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease
+          ./gradlew assembleBazaarRelease
         env:
           KEYSTORE_PATH: "eblaghyar-release-key.jks"
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
-      - name: Upload Release APK
+      - name: Upload Cafe Bazaar Release APK
         uses: actions/upload-artifact@v4
         with:
           name: EblaghYar-Android-Release
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: android/app/build/outputs/apk/bazaar/release/app-bazaar-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Remove Cafe Bazaar Plugin Before Myket Build
+        run: npm uninstall @salarizadi/capacitor-cafebazaar-poolakey --legacy-peer-deps
+
+      - name: Build Web Assets (Myket)
+        run: VITE_STORE=myket npm run build
+
+      - name: Sync Capacitor (Myket)
+        run: npx cap sync android
+
+      - name: Build Myket Release APK
+        run: |
+          cd android
+          ./gradlew assembleMyketRelease
+        env:
+          KEYSTORE_PATH: "eblaghyar-release-key.jks"
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+
+      - name: Upload Myket Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: EblaghYar-Myket-Release
+          path: android/app/build/outputs/apk/myket/release/app-myket-release.apk
+          if-no-files-found: error
           retention-days: 30

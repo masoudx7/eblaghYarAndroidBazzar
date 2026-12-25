@@ -1,12 +1,8 @@
 // src/services/billing.ts
 import { Capacitor } from '@capacitor/core';
-import { CafebazaarPoolakey } from '@salarizadi/capacitor-cafebazaar-poolakey';
+import { storeBilling } from '@store-billing';
 import { safeFetchJson } from '../utils/apiHelper';
 
-export const BAZAAR_RSA_PUBLIC_KEY =
-  'MIHNMA0GCSqGSIb3DQEBAQUAA4G7ADCBtwKBrwC51l6VdldfhH+mDXrMogeYOteb1u64iXvmmEA66skwoVYeaRU2FmNC6gou0ON5laOmoCzBFvHWp+kYQxAJ5AaJX5OSKp+dbTXT4K34fPJJst5tZSX8+aLvyVS5zXQDCCH71ox6tqgLjp3Iie5IaqLkNqQcxWK7ofu6zK6HiF7rHx6+tWdqAnR/mgFazy2JJbb7mTNQPHiml/05VH7RqRBEIJhg+xg/2zi8DIpzuBsCAwEAAQ==';
-
-const BillingPlugin = CafebazaarPoolakey;
 let isInitialized = false;
 
 export const ensureBillingConnected = async (): Promise<boolean> => {
@@ -14,16 +10,16 @@ export const ensureBillingConnected = async (): Promise<boolean> => {
     return false;
   }
   try {
-    const conn = await BillingPlugin.getConnectionState().catch(() => ({ state: 'NOT_INITIALIZED' }));
+    const conn = await storeBilling.getConnectionState().catch(() => ({ state: 'NOT_INITIALIZED' }));
     if (conn.state === 'CONNECTED') {
       isInitialized = true;
       return true;
     }
-    const res = await BillingPlugin.initialize({ rsaPublicKey: BAZAAR_RSA_PUBLIC_KEY });
-    isInitialized = res.connected || res.state === 'CONNECTED';
+    const res = await storeBilling.initialize();
+    isInitialized = Boolean(res.connected || res.state === 'CONNECTED');
     return isInitialized;
   } catch (error) {
-    console.error('❌ خطا در اتصال به استور کافه‌بازار:', error);
+    console.error(`❌ خطا در اتصال به استور ${storeBilling.storeDisplayName}:`, error);
     return false;
   }
 };
@@ -35,14 +31,14 @@ export const initBilling = async () => {
   }
   const connected = await ensureBillingConnected();
   if (connected) {
-    console.log('✅ اتصال به استور کافه‌بازار با موفقیت برقرار شد');
+    console.log(`✅ اتصال به استور ${storeBilling.storeDisplayName} با موفقیت برقرار شد`);
   }
 };
 
 /**
- * Recover any pending/unconsumed Cafe Bazaar purchases (e.g. if network dropped right after payment)
+ * Recover any pending/unconsumed store purchases (e.g. if network dropped right after payment)
  */
-export const syncPendingBazaarPurchases = async (deviceId: string, fingerprint?: string): Promise<boolean> => {
+export const syncPendingStorePurchases = async (deviceId: string, fingerprint?: string): Promise<boolean> => {
   if (!Capacitor.isNativePlatform() || !deviceId) {
     return false;
   }
@@ -50,7 +46,7 @@ export const syncPendingBazaarPurchases = async (deviceId: string, fingerprint?:
     const connected = await ensureBillingConnected();
     if (!connected) return false;
 
-    const info = await BillingPlugin.getPurchaseInfo();
+    const info = await storeBilling.getPurchaseInfo();
     const purchases = info?.purchases || [];
     if (purchases.length === 0) return false;
 
@@ -76,7 +72,7 @@ export const syncPendingBazaarPurchases = async (deviceId: string, fingerprint?:
             fingerprint,
           }),
         });
-        await BillingPlugin.consumeProduct({ token: purchase.purchaseToken });
+        await storeBilling.consumeProduct({ token: purchase.purchaseToken });
         syncedAny = true;
       } else if (purchase.productId === 'premium_1year') {
         await safeFetchJson('/api/activate-premium', {
@@ -93,10 +89,12 @@ export const syncPendingBazaarPurchases = async (deviceId: string, fingerprint?:
     }
     return syncedAny;
   } catch (error) {
-    console.warn('Pending Bazaar purchase sync skipped:', error);
+    console.warn(`Pending ${storeBilling.storeId} purchase sync skipped:`, error);
     return false;
   }
 };
+
+export const syncPendingBazaarPurchases = syncPendingStorePurchases;
 
 export const buyProduct = async (productId: string) => {
   if (!Capacitor.isNativePlatform()) {
@@ -105,11 +103,12 @@ export const buyProduct = async (productId: string) => {
   }
   const connected = await ensureBillingConnected();
   if (!connected) {
-    throw new Error('اتصال به برنامه کافه‌بازار برقرار نشد. لطفاً مطمئن شوید کافه‌بازار روی گوشی نصب و وارد حساب کاربری است.');
+    throw new Error(
+      `اتصال به برنامه ${storeBilling.storeDisplayName} برقرار نشد. لطفاً مطمئن شوید ${storeBilling.storeDisplayName} روی گوشی نصب و وارد حساب کاربری است.`,
+    );
   }
-  const result = await BillingPlugin.purchaseProduct({
+  return storeBilling.purchaseProduct({
     productId,
     payload: 'user_' + Date.now(),
   });
-  return result;
 };

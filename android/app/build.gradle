@@ -8,16 +8,30 @@ android {
         applicationId "ir.eblaghyar.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 6
-        versionName "1.6"
+        versionCode 7
+        versionName "1.7"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        manifestPlaceholders = [
-            marketApplicationId: "ir.mservices.market",
-            marketBindAddress: "ir.mservices.market",
-            marketPermission: "ir.mservices.market.permission.PAYMENT"
-        ]
         aaptOptions {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    flavorDimensions += "store"
+    productFlavors {
+        bazaar {
+            dimension "store"
+        }
+        myket {
+            dimension "store"
+            manifestPlaceholders = [
+                marketApplicationId: "ir.mservices.market",
+                marketBindAddress: "ir.mservices.market.InAppBillingService.BIND",
+                marketPermission: "ir.mservices.market.BILLING"
+            ]
         }
     }
 
@@ -62,6 +76,7 @@ dependencies {
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
+    myketImplementation 'com.github.myketstore:myket-billing-client:1.19'
 }
 
 apply from: 'capacitor.build.gradle'

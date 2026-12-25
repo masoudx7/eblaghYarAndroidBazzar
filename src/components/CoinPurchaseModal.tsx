@@ -182,7 +182,11 @@ export const CoinPurchaseModal: React.FC<CoinPurchaseModalProps> = ({
 
         <div className="text-center text-[11px] text-[#7A7874] flex items-center justify-center gap-1.5">
           <ShieldCheck className="w-4 h-4 text-emerald-600"/>
-          <span>پرداخت امن از طریق کافه بازار</span>
+          <span>
+            {import.meta.env.VITE_STORE === 'myket'
+              ? 'پرداخت امن از طریق مایکت'
+              : 'پرداخت امن از طریق کافه بازار'}
+          </span>
         </div>
       </div>
     </div>
